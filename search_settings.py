@@ -3,6 +3,16 @@ LiveSearch Settings Node
 Handles search configuration separately from API and main logic
 """
 
+DIRECT = "DuckDuckGo"
+LENS = "SerpApi (Google Lens + DuckDuckGo Light)"
+LIGHT = "SerpApi (DuckDuckGo Light)"
+SERPAPI_ENGINES = {
+    LIGHT: "duckduckgo_light",
+    "SerpApi (DuckDuckGo)": "duckduckgo",
+    "SerpApi (DuckDuckGo Images)": "duckduckgo_images",
+}
+
+
 class LiveSearch_Settings:
     """
     Search Settings Node
@@ -21,6 +31,13 @@ class LiveSearch_Settings:
             },
             "optional": {
                 "proxy": ("STRING", {"default": "", "placeholder": "http://127.0.0.1:7890 (Optional)"}),
+                "search_backend": ([DIRECT, *SERPAPI_ENGINES, LENS], {
+                    "default": DIRECT,
+                    "tooltip": "SerpApi searches may use credits. With web enabled in TI2T, Google Lens "
+                               "uploads the first image to SerpApi, then the model writes a DuckDuckGo "
+                               "Light query (two searches, always optimized). T2T uses Light only. "
+                               "Other backends use keywords only.",
+                }),
             }
         }
 
@@ -30,7 +47,7 @@ class LiveSearch_Settings:
     CATEGORY = "LiveSearch"
 
     def load_settings(self, mode, enable_web_search, num_results, output_language, optimize_query,
-                      proxy=""):
+                      proxy="", search_backend=DIRECT):
         """
         Load search settings
         Returns a settings dict that can be passed to the search agent
@@ -44,6 +61,7 @@ class LiveSearch_Settings:
             "output_language": output_language,
             "optimize_query": optimize_query,
             "proxy": proxy.strip() if proxy else None,
+            "search_backend": search_backend,
         }
 
         return (search_settings,)

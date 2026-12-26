@@ -69,7 +69,7 @@
 ## ✨ Key Features
 
 - **🔍 DuckDuckGo Search Engine**  
-  Search directly without a key.
+  Search directly without a key or select an optional SerpApi backend.
   
 - **🧠 Multi-Provider Model Hub (Text & Vision)**  
   - **OpenAI**: GPT-5.x, GPT-4.1 family, GPT-4o (now fully TI2T-capable)  
@@ -78,7 +78,7 @@
 
 - **🖼️ Dual Mode: T2T & TI2T**  
   - **T2T**: Text search and summarization. Ollama also receives any connected images.
-  - **TI2T**: Vision-language pipeline (prompt + IMAGE) for image identification, landmark recognition, document reading, etc.
+  - **TI2T**: Vision-language pipeline (prompt + IMAGE) for reverse image search, landmark recognition, document reading, etc.
   - TI2T can combine image context with live search using a vision-capable model, including local Ollama models.
 
 - **🌦️ Structured Tooling**  
@@ -98,11 +98,12 @@
 | Mode | Inputs | Model Slot | Flow | Perfect For |
 |------|--------|------------|------|-------------|
 | **T2T (Text → Text)** | Prompt, optional images for Ollama | `t2t_model` | Search (DuckDuckGo) → read public pages → inject Open-Meteo & geopy context → LLM summarization. | Weather/time, news, fact checking, research, pure LLM chat (disable web search). |
-| **TI2T (Text + IMAGE → Text)** | Prompt + ComfyUI IMAGE tensor | `ti2t_model` | VLM query generation → DuckDuckGo → VLM answer with images and sources. | Landmark recognition, image identification, screenshot comprehension, visual + real-time hybrid tasks. |
+| **TI2T (Text + IMAGE → Text)** | Prompt + ComfyUI IMAGE tensor | `ti2t_model` | Optional Google Lens lookup → VLM query generation → DuckDuckGo → VLM answer with images and sources. | Landmark recognition, “reverse image” info, screenshot comprehension, visual + real-time hybrid tasks. |
 
 **Implementation Notes**
 - API Loader now provides **independent `t2t_model` / `ti2t_model` dropdowns** per provider. Agent auto-selects based on Settings `mode`.
 - Ollama receives **all attached images in order on every model call**, including T2T and web-off requests. Use a vision-capable model in the active slot when attaching images. Other providers receive only the first image in TI2T and no images in T2T.
+- For reverse search, select **SerpApi (Google Lens + DuckDuckGo Light)**. TI2T uses the first image for Lens and the whole Ollama batch for query generation and the final answer. T2T uses Light only.
 - Both modes reuse the unified **`MODEL_CONFIG`** output, so legacy workflows remain compatible.
 
 #### OpenAI GPT-5.x usage notes
@@ -183,8 +184,9 @@ requests use native `/api/chat` and accept existing URLs ending in `/v1`.
 Stored provider keys only apply to the configured default endpoint.
 
 With web search enabled, the selected backend receives the query. Disabling
-optimization sends the original prompt as the query. If generation fails, the node stops before search.
-Coordinates can also go to Nominatim and weather queries to Open-Meteo.
+optimization sends the original prompt as the query, except in the two-stage Lens
+flow, which always generates a query. If generation fails, the node stops before
+text search. Coordinates can also go to Nominatim and weather queries to Open-Meteo.
 The search proxy does not apply to Ollama. With search off, only the model provider is contacted.
 For troubleshooting, try T2T with search off first, then enable search and check
 the source URLs and actual query.
@@ -218,10 +220,11 @@ Configure search behavior.
 |-----------|-------------|
 | **mode** | `T2T` (text) or `TI2T` (text + image). TI2T expects an IMAGE input on the Agent node. |
 | **enable_web_search** | Enable/disable web search (OFF = use as pure LLM) |
-| **num_results** | Maximum sources per search (1–10). |
+| **num_results** | Maximum sources per search (1–10). Lens and text each use this limit. |
 | **output_language** | Output language: `中文` or `English` |
 | **optimize_query** | LLM-powered search keyword optimization (English-focused for better search recall) |
 | **proxy** | Proxy address (optional) |
+| **search_backend** | Direct DuckDuckGo (default), or SerpApi with DuckDuckGo Light, Search, Images, or Google Lens + DuckDuckGo Light |
 
 #### **🌐 Live Search Agent**
 
@@ -243,10 +246,33 @@ Main search node, connects to the above two nodes.
 
 ---
 
-## Search results
+## 🔍 Choosing a search backend
 
-DuckDuckGo may sometimes return a verification page. If page extraction fails,
-the node uses the search snippet when available. The order of `source_urls` matches
+**DuckDuckGo** uses `ddgs` directly. A verification page can look like an empty
+result to the library. The node never automatically switches to a paid service.
+
+To use SerpApi, set `SERPAPI_API_KEY` in the node's ignored `.env` file, restart
+ComfyUI, reload the frontend and choose **search_backend** in **Live Search Settings**.
+Leave the API Loader key for the model provider. Each enabled SerpApi search sends
+the query to SerpApi and may use a credit, including when you rerun a workflow.
+
+| Setting | Sources used for the answer |
+|---|---|
+| [SerpApi (DuckDuckGo Light)](https://serpapi.com/duckduckgo-light-api) | Organic web results. A good first choice for summaries. |
+| [SerpApi (DuckDuckGo)](https://serpapi.com/duckduckgo-search-api) | Organic results from the regular search endpoint. |
+| [SerpApi (DuckDuckGo Images)](https://serpapi.com/duckduckgo-images-api) | Pages hosting matching images. Uses text keywords and never uploads the input image to SerpApi. |
+| **SerpApi (Google Lens + DuckDuckGo Light)** | TI2T runs a reverse image search followed by a text search. T2T runs Light only. |
+
+#### Reverse image search in TI2T
+
+1. Connect an IMAGE batch and select **TI2T**, **Web Search ON** and **SerpApi (Google Lens + DuckDuckGo Light)**. This can use **two search credits per run**. Only choose it for photos you are comfortable sharing.
+2. The node sends a copy of **image 1 only** to the [SerpApi Image API](https://serpapi.com/image-api) and uses its temporary ID with [Google Lens](https://serpapi.com/google-lens-api). If needed the upload copy is resized and JPEG encoded to fit 500 KB. The model still receives the original resolution.
+3. The model receives your question followed by Lens match titles and writes an English query for DuckDuckGo Light. This step runs even if `optimize_query` is off. A failed upload or Lens request stops the run. A successful lookup with no matches still allows text search.
+4. The model sees both sets of sources and the original question. Lens titles are identification clues for the first image. Text results supply page excerpts or snippets. If only Lens returns usable evidence, the answer includes a warning. Check `optimized_prompt` for the actual text query.
+
+Each search uses up to `num_results` unique sources. If extraction fails, the node uses the
+search snippet when available. Images can try up to three extra pages from the
+same response to replace inaccessible results. The order of `source_urls` matches
 the numbers supplied to the model. The model can add background knowledge only
 when very confident and is asked to label it as unverified by the search.
 Confidence and citations are model judgments. Verify important claims against the original pages.

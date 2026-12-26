@@ -69,7 +69,7 @@
 ## ✨ 核心特性
 
 - **🔍 DuckDuckGo 搜索引擎**  
-  直接使用 DuckDuckGo，无需 API Key。
+  默认免 API Key，也可选择通过 SerpApi 查询。
   
 - **🧠 文本 + 视觉模型一网打尽**  
   - **OpenAI**: GPT-5.x、GPT-4.1 系列、GPT-4o（已全面接入 TI2T）  
@@ -197,6 +197,7 @@ pip install -r requirements.txt
 | **output_language** | 输出语言：`中文` 或 `English` |
 | **optimize_query** | LLM 搜索词优化（更利于英文搜索结果召回） |
 | **proxy** | 代理地址（可选） |
+| **search_backend** | 默认直接使用 DuckDuckGo。也可选择 SerpApi 的 DuckDuckGo Light、常规、图片搜索或 Google Lens + DuckDuckGo Light。 |
 
 #### **🌐 Live Search Agent**
 
@@ -218,13 +219,22 @@ pip install -r requirements.txt
 
 ---
 
-## 搜索结果
+## 🔍 选择搜索服务
 
-网页提取失败时会使用可用的搜索摘要。
+直接搜索遇到验证页面时可能没有结果，节点不会自动切换到付费服务。
+如需使用 SerpApi，请在节点的 `.env` 文件中设置 `SERPAPI_API_KEY`，重启 ComfyUI 并刷新页面，
+再在 Settings 中选择对应的 `search_backend`。每次搜索会将查询词发送给 SerpApi，可能消耗额度。
+Light 和常规搜索使用自然搜索结果，Images 根据文字关键词查找图片所在的网页，不会上传原图。
+网页提取失败时会使用可用的搜索摘要。图片搜索可从同一批结果中再尝试最多三个网页。
 模型可以补充非常有把握的背景知识，并须标明未经本次搜索验证。重要信息请对照原文核实。
 请仅使用可信代理。
 
-关闭联网搜索后仅访问模型提供方。关闭查询优化时会发送原始问题。
+**以图搜图**：选择 TI2T、开启联网并设置 `SerpApi (Google Lens + DuckDuckGo Light)`，每次运行可能消耗两次搜索额度。
+仅首张图片的副本会上传至 [SerpApi](https://serpapi.com/image-api) 并交给 [Google Lens](https://serpapi.com/google-lens-api)。
+必要时会缩放副本并转成 JPEG 以满足 500 KB 限制。请仅使用允许对外分享的图片。
+模型结合原始问题和视觉匹配标题生成文字搜索词，再结合两组来源作答。每组最多使用 `num_results` 条来源。
+上传或 Lens 请求失败时停止。没有匹配时仍可继续文字搜索。T2T 仅使用 Light。
+关闭联网搜索后仅访问模型提供方。关闭查询优化时会发送原始问题，但双阶段以图搜图始终生成搜索词。
 若查询优化失败，节点会在文字搜索前停止。联网时坐标还可能发送至 Nominatim 和 Open-Meteo。
 
 ---
