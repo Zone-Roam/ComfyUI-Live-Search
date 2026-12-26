@@ -1,308 +1,113 @@
 import { app } from "../../scripts/app.js";
+import { api } from "../../scripts/api.js";
 
-// Model configurations for API Loader
-const API_LOADER_MODEL_CONFIGS = {
-    "OpenAI": {
-        "t2t_models": [
-            "gpt-5.1",
-            "gpt-5",
-            "gpt-5-mini",
-            "gpt-5-nano",
-            "gpt-5-pro",
-            "gpt-4.1",
-            "gpt-4.1-mini",
-            "gpt-4.1-nano",
-            "gpt-4o",
-            "gpt-4o-mini",
-            "gpt-4-turbo",
-            "gpt-4",
-            "gpt-3.5-turbo",
-            "o3",
-            "o3-pro",
-            "o3-mini",
-            "o3-deep-research",
-            "o4-mini-deep-research",
-            "o1",
-            "o1-pro"
-        ],
-        "ti2t_models": [
-            "gpt-5.1",
-            "gpt-5.1-mini",
-            "gpt-5",
-            "gpt-5-mini",
-            "gpt-5-pro",
-            "gpt-4o",
-            "gpt-4o-mini",
-            "gpt-4-turbo"
-        ]
-    },
-    "DeepSeek (Official)": {
-        "t2t_models": [
-            "deepseek-chat",
-            "deepseek-reasoner",
-            "deepseek-v3"
-        ],
-        "ti2t_models": []
-    },
-    "DeepSeek (Aliyun)": {
-        "t2t_models": [
-            "deepseek-v3",
-            "deepseek-v2.5",
-            "deepseek-chat"
-        ],
-        "ti2t_models": []
-    },
-    "Gemini (OpenAI-Format)": {
-        "t2t_models": [
-            "gemini-3-pro",
-            "gemini-2.5-pro",
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-2.0-flash",
-            "gemini-2.0-flash-lite",
-            "gemini-1.5-pro",
-            "gemini-1.5-flash",
-            "gemini-1.5-flash-8b"
-        ],
-        "ti2t_models": []
-    },
-    "Anthropic (Claude)": {
-        "t2t_models": [
-            "claude-sonnet-4-5-20250929",
-            "claude-sonnet-4-5",
-            "claude-haiku-4-5-20251001",
-            "claude-haiku-4-5",
-            "claude-opus-4-1-20250805",
-            "claude-opus-4-1"
-        ],
-        "ti2t_models": []
-    },
-    "Grok": {
-        "t2t_models": [
-            "grok-2-1212",
-            "grok-2-vision-1212",
-            "grok-2",
-            "grok-beta"
-        ],
-        "ti2t_models": []
-    },
-    "Volcengine (Doubao)": {
-        "t2t_models": [
-            "doubao-seed-1-6-251015",
-            "doubao-seed-1-6-250615",
-            "doubao-seed-1-6-lite-251015",
-            "doubao-seed-1-6-flash-250828",
-            "doubao-seed-1-6-thinking-250715",
-            "doubao-seed-code-preview-251028",
-            "doubao-seed-1-6-vision-250815",
-            "deepseek-v3-1-terminus",
-            "deepseek-v3-1-250821",
-            "custom-endpoint-id"
-        ],
-        "ti2t_models": []
-    },
-    "Qwen (Aliyun)": {
-        "t2t_models": [
-            "qwen3-max",
-            "qwen3-max-preview",
-            "qwen-plus",
-            "qwen-plus-latest",
-            "qwen-flash",
-            "qwen-max",
-            "qwen-turbo"
-        ],
-        "ti2t_models": []
-    },
-    "SiliconFlow (硅基流动)": {
-        "t2t_models": [
-            "deepseek-ai/DeepSeek-V3.2-Exp",
-            "Pro/deepseek-ai/DeepSeek-V3.2-Exp",
-            "Pro/deepseek-ai/DeepSeek-V3.1-Terminus",
-            "deepseek-ai/DeepSeek-V3.1-Terminus",
-            "Pro/deepseek-ai/DeepSeek-R1",
-            "Pro/deepseek-ai/DeepSeek-V3",
-            "deepseek-ai/DeepSeek-R1",
-            "deepseek-ai/DeepSeek-V3",
-            "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B",
-            "deepseek-ai/DeepSeek-R1-Distill-Qwen-32B",
-            "deepseek-ai/DeepSeek-R1-Distill-Qwen-14B",
-            "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
-            "Pro/deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
-            "deepseek-ai/DeepSeek-V2.5",
-            "Qwen/Qwen3-Next-80B-A3B-Instruct",
-            "Qwen/Qwen3-Next-80B-A3B-Thinking",
-            "Qwen/Qwen3-Coder-30B-A3B-Instruct",
-            "Qwen/Qwen3-Coder-480B-A35B-Instruct",
-            "Qwen/Qwen3-30B-A3B-Thinking-2507",
-            "Qwen/Qwen3-30B-A3B-Instruct-2507",
-            "Qwen/Qwen3-235B-A22B-Thinking-2507",
-            "Qwen/Qwen3-235B-A22B-Instruct-2507",
-            "Qwen/Qwen3-30B-A3B",
-            "Qwen/Qwen3-32B",
-            "Qwen/Qwen3-14B",
-            "Qwen/Qwen3-8B",
-            "Qwen/Qwen3-235B-A22B",
-            "Qwen/Qwen2.5-72B-Instruct-128K",
-            "Qwen/Qwen2.5-72B-Instruct",
-            "Qwen/Qwen2.5-32B-Instruct",
-            "Qwen/Qwen2.5-14B-Instruct",
-            "Qwen/Qwen2.5-7B-Instruct",
-            "Qwen/Qwen2.5-Coder-32B-Instruct",
-            "Qwen/Qwen2.5-Coder-7B-Instruct",
-            "Qwen/Qwen2-7B-Instruct",
-            "Qwen/QwQ-32B",
-            "Pro/Qwen/Qwen2.5-7B-Instruct",
-            "Pro/Qwen/Qwen2-7B-Instruct",
-            "zai-org/GLM-4.6",
-            "zai-org/GLM-4.5-Air",
-            "zai-org/GLM-4.5",
-            "THUDM/GLM-Z1-32B-0414",
-            "THUDM/GLM-4-32B-0414",
-            "THUDM/GLM-Z1-Rumination-32B-0414",
-            "THUDM/GLM-4-9B-0414",
-            "THUDM/glm-4-9b-chat",
-            "Pro/THUDM/glm-4-9b-chat",
-            "inclusionAI/Ling-1T",
-            "inclusionAI/Ring-flash-2.0",
-            "inclusionAI/Ling-flash-2.0",
-            "inclusionAI/Ling-mini-2.0",
-            "moonshotai/Kimi-K2-Instruct-0905",
-            "ByteDance-Seed/Seed-OSS-36B-Instruct",
-            "stepfun-ai/step3",
-            "baidu/ERNIE-4.5-300B-A47B",
-            "ascend-tribe/pangu-pro-moe",
-            "tencent/Hunyuan-A13B-Instruct",
-            "MiniMaxAI/MiniMax-M1-80k",
-            "Tongyi-Zhiwen/QwenLong-L1-32B",
-            "internlm/internlm2_5-7b-chat"
-        ],
-        "ti2t_models": [
-            "deepseek-ai/DeepSeek-OCR",
-            "deepseek-ai/deepseek-vl2",
-            "Qwen/Qwen3-VL-32B-Instruct",
-            "Qwen/Qwen3-VL-32B-Thinking",
-            "Qwen/Qwen3-VL-8B-Instruct",
-            "Qwen/Qwen3-VL-8B-Thinking",
-            "Qwen/Qwen3-VL-30B-A3B-Instruct",
-            "Qwen/Qwen3-VL-30B-A3B-Thinking",
-            "Qwen/Qwen3-VL-235B-A22B-Instruct",
-            "Qwen/Qwen3-VL-235B-A22B-Thinking",
-            "Qwen/Qwen2.5-VL-32B-Instruct",
-            "Qwen/Qwen2.5-VL-72B-Instruct",
-            "Pro/Qwen/Qwen2.5-VL-7B-Instruct",
-            "Qwen/Qwen2-VL-72B-Instruct",
-            "Qwen/Qwen3-Omni-30B-A3B-Instruct",
-            "Qwen/Qwen3-Omni-30B-A3B-Thinking",
-            "Qwen/Qwen3-Omni-30B-A3B-Captioner",
-            "Qwen/QVQ-72B-Preview",
-            "zai-org/GLM-4.5V",
-            "Pro/THUDM/GLM-4.1V-9B-Thinking",
-            "THUDM/GLM-4.1V-9B-Thinking"
-        ]
-    },
-    "Ollama (Local)": {
-        "t2t_models": [
-            "llama4",
-            "llama3.3",
-            "llama3.2",
-            "qwen3",
-            "qwen2.5",
-            "deepseek-r1",
-            "deepseek-v3",
-            "phi4"
-        ],
-        "ti2t_models": [
-            "llama3.2-vision",
-            "llava"
-        ]
-    },
-    "Custom": {
-        "t2t_models": ["custom-model"],
-        "ti2t_models": ["custom-vlm-model"]
+const ollama = "Ollama (Local)";
+const refreshNode = Symbol("refreshLiveSearch");
+const normalize = url => url.trim().replace(/\/+$/, "").replace(/\/(?:v1(?:\/chat\/completions)?|api(?:\/chat|\/tags|\/show)?)$/, "");
+
+function setup(node, catalog) {
+    const widget = name => node.widgets.find(w => w.name === name);
+    const provider = widget("provider");
+    const base = widget("base_url");
+    const models = [widget("t2t_model"), widget("ti2t_model")];
+    const empty = ["No T2T models available", "No VLM models available"];
+    let generation = 0;
+    const button = node.addWidget("button", "Refresh models", null, () => refresh(true),
+        { serialize: false });
+    function display(lists, preserve, label, incompatible = []) {
+        models.forEach((model, i) => {
+            const values = [...lists[i]];
+            const saved = preserve && model.value && model.value !== empty[i];
+            if (saved && !incompatible[i] && !values.includes(model.value)) {
+                values.push(model.value);
+            }
+            if (!values.length) values.push(empty[i]);
+            model.options.values = values;
+            if (!saved && !values.includes(model.value)) model.value = values[0];
+        });
+        button.name = label;
+        node.setDirtyCanvas(true, true);
     }
-};
+    async function refresh(preserve) {
+        const current = ++generation;
+        const config = catalog[provider.value];
+        if (!config) return;
+        if (provider.value !== ollama) {
+            display([config.t2t_models, config.ti2t_models], preserve, "Refresh models");
+            return;
+        }
+        if (!preserve) display([[], []], false, "Loading models…");
+        button.name = "Loading models…";
+        try {
+            const response = await api.fetchApi("/live_search/ollama/models", { cache: "no-store" });
+            const data = await response.json();
+            if (current !== generation) return;
+            if (!response.ok) throw new Error(data.error);
+            if (base.value?.trim() && normalize(base.value) !== normalize(data.base_url)) {
+                display([[], []], true, "Different host · enter tag via right-click");
+                return;
+            }
+            // A running ComfyUI server may still have the older tags-only route.
+            const lists = [data.t2t_models ?? data.models, data.ti2t_models ?? data.models];
+            const unknown = data.unknown_models ?? [];
+            const incompatible = models.map((m, i) => preserve && data.models.includes(m.value)
+                && !unknown.includes(m.value) && !lists[i].includes(m.value));
+            const missing = preserve && models.some((m, i) =>
+                m.value && m.value !== empty[i] && !data.models.includes(m.value));
+            let label = "Refresh Ollama models";
+            if (!data.models.length) label = "No models · retry";
+            else if (incompatible.some(Boolean)) label = "Incompatible saved model · refresh";
+            else if (missing) label = "Saved tag missing · refresh";
+            else if (unknown.length) label = unknown.length + " unverified · retry";
+            else if (!lists[0].length && !lists[1].length) label = "No chat models · refresh";
+            display(lists, preserve, label, incompatible);
+        } catch (error) {
+            if (current !== generation) return;
+            console.warn("[LiveSearch]", error);
+            display([[], []], true, "Ollama unavailable · retry");
+        }
+    }
+    for (const w of [provider, base]) {
+        const previous = w.callback;
+        w.callback = function(...args) {
+            previous?.apply(this, args);
+            refresh(w === base);
+        };
+    }
+    node[refreshNode] = refresh;
+    queueMicrotask(() => { if (!generation) refresh(false); });
+}
 
 app.registerExtension({
     name: "ComfyUI.LiveSearch.ModelSelector",
-    async beforeRegisterNodeDef(nodeType, nodeData, app) {
-        // Helper function to setup provider-model linkage for both T2T and TI2T models
-        function setupProviderModelLink(node, configMap) {
-            const providerWidget = node.widgets.find(w => w.name === "provider");
-            const t2tModelWidget = node.widgets.find(w => w.name === "t2t_model");
-            const ti2tModelWidget = node.widgets.find(w => w.name === "ti2t_model");
-            
-            if (providerWidget && t2tModelWidget && ti2tModelWidget) {
-                // Store original callback
-                const originalCallback = providerWidget.callback;
-                
-                // Override provider widget callback
-                providerWidget.callback = function(value) {
-                    // Call original callback if exists
-                    if (originalCallback) {
-                        originalCallback.apply(this, arguments);
+    beforeRegisterNodeDef(type, data) {
+        if (data.name !== "LiveSearch_API_Loader") return;
+        const catalog = data.input.required.provider[1].live_search_models;
+        const proto = type.prototype;
+        const { onNodeCreated, onConfigure, getExtraMenuOptions } = proto;
+        proto.onNodeCreated = function(...args) {
+            const result = onNodeCreated?.apply(this, args);
+            setup(this, catalog);
+            return result;
+        };
+        proto.onConfigure = function(...args) {
+            const result = onConfigure?.apply(this, args);
+            this[refreshNode]?.(true);
+            return result;
+        };
+        proto.getExtraMenuOptions = function(canvas, options) {
+            const result = getExtraMenuOptions?.call(this, canvas, options);
+            for (const name of ["t2t_model", "ti2t_model"]) {
+                const w = this.widgets.find(item => item.name === name);
+                options.push({ content: "Enter " + name, callback: () => {
+                    const tag = window.prompt("Exact model name or tag", w.value)?.trim();
+                    if (tag) {
+                        w.value = tag;
+                        this[refreshNode](true);
                     }
-                    
-                    // Default to empty config if provider not found
-                    const config = configMap[value] || configMap["DeepSeek (Official)"] || {};
-                    const t2tModels = config.t2t_models || [];
-                    const ti2tModels = config.ti2t_models || [];
-                    
-                    // Update both model dropdown options
-                    // Important: Set options first before setting value
-                    t2tModelWidget.options.values = t2tModels.length > 0 ? t2tModels : ["No T2T models available"];
-                    ti2tModelWidget.options.values = ti2tModels.length > 0 ? ti2tModels : ["No VLM models available"];
-                    
-                    // Set default models for the provider
-                    if (t2tModels.length > 0) {
-                        t2tModelWidget.value = t2tModels[0];
-                    } else {
-                        t2tModelWidget.value = "No T2T models available";
-                    }
-                    
-                    if (ti2tModels.length > 0) {
-                        ti2tModelWidget.value = ti2tModels[0];
-                    } else {
-                        ti2tModelWidget.value = "No VLM models available";
-                    }
-                    
-                    // Force UI update
-                    if (app.graph) {
-                        app.graph.setDirtyCanvas(true);
-                    }
-                };
-                
-                // Initialize with default provider
-                const provider = providerWidget.value;
-                // Default to empty config if provider not found
-                const config = configMap[provider] || configMap["DeepSeek (Official)"] || {};
-                const t2tModels = config.t2t_models || [];
-                const ti2tModels = config.ti2t_models || [];
-                
-                t2tModelWidget.options.values = t2tModels.length > 0 ? t2tModels : ["No T2T models available"];
-                ti2tModelWidget.options.values = ti2tModels.length > 0 ? ti2tModels : ["No VLM models available"];
-                
-                if (t2tModels.length > 0 && !t2tModels.includes(t2tModelWidget.value)) {
-                    t2tModelWidget.value = t2tModels[0];
-                } else if (t2tModels.length === 0) {
-                    t2tModelWidget.value = "No T2T models available";
-                }
-                
-                if (ti2tModels.length > 0 && !ti2tModels.includes(ti2tModelWidget.value)) {
-                    ti2tModelWidget.value = ti2tModels[0];
-                } else if (ti2tModels.length === 0) {
-                    ti2tModelWidget.value = "No VLM models available";
-                }
+                }});
             }
-        }
-        
-        // Apply to new API Loader node
-        if (nodeData.name === "LiveSearch_API_Loader") {
-            const onNodeCreated = nodeType.prototype.onNodeCreated;
-            nodeType.prototype.onNodeCreated = function() {
-                const result = onNodeCreated ? onNodeCreated.apply(this, arguments) : undefined;
-                setupProviderModelLink(this, API_LOADER_MODEL_CONFIGS);
-                return result;
-            };
-        }
-    }
+            return result;
+        };
+    },
 });

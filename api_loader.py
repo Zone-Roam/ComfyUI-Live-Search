@@ -3,7 +3,13 @@ LiveSearch API Loader Node
 Handles LLM API configuration separately from the main search logic
 """
 
-import os
+import asyncio
+import threading
+import time
+from urllib.parse import urlsplit
+
+import requests
+from aiohttp import web
 from .config_manager import ConfigManager
 
 config_manager = ConfigManager()
@@ -234,21 +240,9 @@ MODEL_CONFIGS = {
         ]
     },
     "Ollama (Local)": {
-        "base_url": "http://127.0.0.1:11434/v1",
-        "t2t_models": [
-            "llama4",
-            "llama3.3",
-            "llama3.2",
-            "qwen3",
-            "qwen2.5",
-            "deepseek-r1",
-            "deepseek-v3",
-            "phi4"
-        ],
-        "ti2t_models": [
-            "llama3.2-vision",
-            "llava"
-        ]
+        "base_url": "",
+        "t2t_models": [],
+        "ti2t_models": [],
     },
     "Custom": {
         "base_url": "",
@@ -257,20 +251,142 @@ MODEL_CONFIGS = {
     }
 }
 
+OLLAMA = "Ollama (Local)"
+_discovery_lock = threading.Lock()
+_capability_cache = {}
+
+
+def ollama_root(url=""):
+    root = (url.strip() or config_manager.get_setting("LIVE_SEARCH_OLLAMA_URL")
+            or "http://127.0.0.1:11434").rstrip("/")
+    parts = urlsplit(root)
+    if (parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None
+            or parts.query or parts.fragment or "\\" in root):
+        raise ValueError("Use an HTTP(S) Ollama base URL without credentials, query or fragment.")
+    for suffix in ("/api/chat", "/api/tags", "/api/show", "/api", "/v1/chat/completions", "/v1"):
+        if root.endswith(suffix):
+            return root[:-len(suffix)]
+    return root
+
+
+def _ollama_session(key):
+    session = requests.Session()
+    session.trust_env = False
+    if key:
+        session.headers["Authorization"] = f"Bearer {key}"
+    return session
+
+
+def _installed_tags(session, root):
+    response = session.get(root + "/api/tags", timeout=(3, 6), allow_redirects=False)
+    if response.status_code != 200:
+        raise requests.HTTPError(f"Ollama tags returned HTTP {response.status_code}")
+    models = response.json()["models"]
+    if not isinstance(models, list):
+        raise ValueError("Invalid Ollama tags response.")
+    tags = {}
+    for item in models:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name") or item.get("model")
+        if isinstance(name, str) and name.strip():
+            tags[name] = item.get("digest")
+    return dict(sorted(tags.items(), key=lambda item: item[0].casefold()))
+
+
+def installed_models():
+    with _ollama_session(config_manager.get_api_key(OLLAMA)) as session:
+        return list(_installed_tags(session, ollama_root()))
+
+
+def _capabilities(session, root, name):
+    # Older servers and some model registries do not expose capabilities.
+    try:
+        response = session.post(root + "/api/show", json={"model": name},
+                                timeout=(2, 4), allow_redirects=False)
+        if response.status_code == 200:
+            data = response.json()
+            caps = data.get("capabilities") if isinstance(data, dict) else None
+            if isinstance(caps, list):
+                return {c for c in caps if isinstance(c, str) and c}
+    except (requests.RequestException, ValueError):
+        pass
+    return set()
+
+
+def check_ollama_model(config, mode, has_images=False):
+    # Only check the active slot. Saved workflows and API clients can bypass the menus.
+    root = config["base_url"]
+    if root != ollama_root():
+        return
+    with _ollama_session(config.get("api_key")) as session:
+        caps = _capabilities(session, root, config["model"])
+    required = {"completion", "vision"} if mode == "TI2T" or has_images else {"completion"}
+    if caps and not required.issubset(caps):
+        missing = " and ".join(sorted(required - caps))
+        raise ValueError(f"{config['model']} lacks {missing} support for {mode}. "
+                         "Choose a compatible Ollama model in Live Search API Loader.")
+
+
+def ollama_catalog():
+    # Never take a discovery URL or credentials from the browser.
+    root = ollama_root()
+    with _discovery_lock, _ollama_session(config_manager.get_api_key(OLLAMA)) as session:
+        tags = _installed_tags(session, root)
+        catalog = {"models": list(tags), "base_url": root, "t2t_models": [],
+                   "ti2t_models": [], "embedding_models": [], "unknown_models": []}
+        # Refresh the tag list every time. Reuse only verified, unchanged entries.
+        cache = {}
+        deadline = time.monotonic() + 12
+        for name, digest in tags.items():
+            key = (root, name, digest)
+            caps = _capability_cache.get(key) if isinstance(digest, str) and digest else None
+            if not caps and time.monotonic() < deadline:
+                caps = _capabilities(session, root, name)
+            if not caps:
+                catalog["unknown_models"].append(name)
+                continue
+            if isinstance(digest, str) and digest:
+                cache[key] = caps
+            if "completion" in caps:
+                catalog["t2t_models"].append(name)
+                if "vision" in caps:
+                    catalog["ti2t_models"].append(name)
+            if "embedding" in caps:
+                catalog["embedding_models"].append(name)
+        _capability_cache.clear()
+        _capability_cache.update(cache)
+        return catalog
+
+
+async def list_models(request):
+    try:
+        catalog = await asyncio.get_running_loop().run_in_executor(None, ollama_catalog)
+        return web.json_response(catalog, headers={"Cache-Control": "no-store"})
+    except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return web.json_response({"error": f"Ollama discovery failed ({type(exc).__name__})"}, status=502)
+
+
+try:
+    from server import PromptServer
+except ImportError:
+    PromptServer = None
+
+if PromptServer is not None and hasattr(PromptServer, "instance"):
+    PromptServer.instance.routes.get("/live_search/ollama/models")(list_models)
+
+
 class LiveSearch_API_Loader:
     """
     API Configuration Loader Node
     Separated from main search logic for better organization
     """
-    
-    def __init__(self):
-        pass
-    
+
     @classmethod
-    def INPUT_TYPES(s):
+    def INPUT_TYPES(cls):
         # Get all providers
         providers = list(MODEL_CONFIGS.keys())
-        
+
         # Get all unique models for T2T
         all_t2t_models = []
         for config in MODEL_CONFIGS.values():
@@ -278,7 +394,7 @@ class LiveSearch_API_Loader:
         unique_t2t_models = list(dict.fromkeys(all_t2t_models))
         # Add placeholder for validation when list is empty in frontend
         unique_t2t_models.append("No T2T models available")
-        
+
         # Get all unique models for TI2T
         all_ti2t_models = []
         for config in MODEL_CONFIGS.values():
@@ -286,10 +402,10 @@ class LiveSearch_API_Loader:
         unique_ti2t_models = list(dict.fromkeys(all_ti2t_models))
         # Add placeholder for validation when list is empty in frontend
         unique_ti2t_models.append("No VLM models available")
-        
+
         return {
             "required": {
-                "provider": (providers, {"default": "DeepSeek (Official)"}),
+                "provider": (providers, {"default": "DeepSeek (Official)", "live_search_models": MODEL_CONFIGS}),
                 "t2t_model": (unique_t2t_models, {"default": "deepseek-chat"}),
                 "ti2t_model": (unique_ti2t_models, {"default": "Qwen/Qwen2.5-VL-72B-Instruct"}),
             },
@@ -297,30 +413,39 @@ class LiveSearch_API_Loader:
                 "api_key": ("STRING", {"default": "", "placeholder": "Leave empty to use .env or config file"}),
                 "base_url": ("STRING", {"default": "", "placeholder": "Leave empty to use default"}),
                 "temperature": ("FLOAT", {"default": 0.7, "min": 0.0, "max": 2.0, "step": 0.1}),
-                "max_tokens": ("INT", {"default": 2048, "min": 1, "max": 128000, "step": 1}),
+                "max_tokens": ("INT", {"default": 2048, "min": 1, "max": 128000, "step": 1,
+                                       "tooltip": "Output limit per call. Ollama context size is set on the server."}),
                 "timeout": ("INT", {"default": 120, "min": 10, "max": 600, "step": 10}),
             }
         }
-    
+
     RETURN_TYPES = ("MODEL_CONFIG",)
     RETURN_NAMES = ("model_config",)
     FUNCTION = "load_api"
     CATEGORY = "LiveSearch"
-    
+
+    @classmethod
+    def VALIDATE_INPUTS(cls, t2t_model, ti2t_model):
+        # ComfyUI's static combo list cannot include dynamically installed tags.
+        return all(isinstance(value, str) and value.strip() for value in (t2t_model, ti2t_model))
+
     def load_api(self, provider, t2t_model, ti2t_model, api_key="", base_url="", temperature=0.7, max_tokens=2048, timeout=120):
         """
         Load and validate API configuration
         Returns a config dict that can be passed to other nodes
         """
-        # Resolve API key with priority: input > env > config file
-        resolved_api_key = api_key.strip() if api_key else ""
-        if not resolved_api_key:
-            resolved_api_key = config_manager.get_api_key(provider, "")
-        
-        # Resolve base URL
-        resolved_base_url = base_url.strip() if base_url else MODEL_CONFIGS.get(provider, {}).get("base_url", "")
-        
-        # Build configuration dict (包含两个模型，由 Agent 根据 mode 选择)
+        default = MODEL_CONFIGS[provider]["base_url"]
+        resolved_base_url = base_url.strip().rstrip("/") or default
+        if provider == OLLAMA:
+            default = ollama_root()
+            resolved_base_url = ollama_root(base_url)
+        if not resolved_base_url:
+            raise ValueError("Custom provider requires a base URL.")
+        # Never forward stored provider secrets to a workflow-supplied alternate host.
+        resolved_api_key = api_key.strip()
+        if resolved_base_url == default:
+            resolved_api_key = config_manager.get_api_key(provider, resolved_api_key)
+
         model_config = {
             "provider": provider,
             "t2t_model": t2t_model,
@@ -331,9 +456,7 @@ class LiveSearch_API_Loader:
             "max_tokens": max_tokens,
             "timeout": timeout
         }
-        
-        print(f"[LiveSearch API Loader] Configured: {provider} / T2T: {t2t_model} / TI2T: {ti2t_model}")
-        
+
         return (model_config,)
 
 NODE_CLASS_MAPPINGS = {

@@ -62,50 +62,48 @@
 
 ### 🔄 向后兼容
 
-- 旧版单节点 `🌐 Live Search (Legacy)` 仍然可用
-- 建议新用户使用新的三节点组合
+- 本包注册三个节点。已有三节点工作流默认直接使用 DuckDuckGo。
 
 ---
 
 ## ✨ 核心特性
 
 - **🔍 DuckDuckGo 搜索引擎**  
-  稳定、代理友好、免 API Key，最适合作为实时信息抓取的基础。
+  直接使用 DuckDuckGo，无需 API Key。
   
 - **🧠 文本 + 视觉模型一网打尽**  
   - **OpenAI**: GPT-5.x、GPT-4.1 系列、GPT-4o（已全面接入 TI2T）  
   - **硅基流动**: DeepSeek、Qwen3/Qwen2.5 VL、GLM-4.5V、Qwen3-Omni……单一供应商覆盖 70+ VLM  
   - **DeepSeek 官方/阿里/火山**、**Gemini (OpenAI-Format)**、**Anthropic Claude**、**Qwen (阿里云)**、**Grok**、**Doubao**、**Ollama 本地**  
-  > ✅ 所有供应商均已跑通：鉴权、payload、响应解析全验证。
 
 - **🖼️ 双模式管线（T2T & TI2T）**  
-  - **T2T**：纯文本 LLM + 搜索 + 抓取 + 总结  
+  - **T2T**：文本搜索和总结，Ollama 也会收到已连接的图片。
   - **TI2T**：文本 + 图片输入，走 Vision-Language 流程，可做图片反推、地标识别、截图理解  
-  - TI2T 支持 **双阶段搜索**（VLM 生成搜索词 → 搜索 → VLM 最终回答），当前开放 **OpenAI GPT-5.1/4o/4-turbo** 与 **硅基流动 VLM 家族**。
+  - TI2T 支持 **双阶段搜索**（VLM 生成搜索词 → 搜索 → VLM 最终回答），包括支持视觉的 Ollama 模型。
 
 - **🌦️ 专业级工具链**  
   - **Open-Meteo** 精准注入实时天气/时间（有坐标即可）  
   - **geopy + Nominatim** 自动把经纬度反查城市名称  
   - **Query Optimization (`optimize_query`)**：LLM 将自然语言提示转为高命中英文关键词，但回答仍按设定语言输出  
-  - **冲突处理策略**：当图片与实时信息冲突时，优先信任搜索数据，避免幻觉。
+  - 提示模型区分图像观察和网页证据，并按编号引用来源。
 
 - **🈚 输出语言可控**  
   只保留 **中文 / English** 两种模式，系统 prompt 保证 LLM/VLM 双通道都严格遵守。
 
 - **🔐 云环境友好**  
-  API Key 不落盘，`.env` 与 `api_config.json` 双配置，节点级代理让共享 GPU 平台也能放心使用。
+  建议在服务器端通过 `.env` 或 `api_config.json` 配置密钥。节点输入值可能保存在工作流和图片元数据中。
 
 ## 🧠 T2T 与 TI2T 模式对比
 
 | 模式 | 输入 | 模型槽位 | 流程 | 典型场景 |
 |------|------|-----------|------|----------|
-| **T2T（Text → Text）** | 纯文本 Prompt | `t2t_model` | DuckDuckGo 搜索 → 抓取可信站点 → 注入 Open-Meteo & geopy 信息 → LLM 总结 | 实时天气、新闻、事实核查、只想纯 LLM 聊天（可关搜索）。 |
+| **T2T（Text → Text）** | Prompt，Ollama 可选图片 | `t2t_model` | DuckDuckGo 搜索 → 抓取可信站点 → 注入 Open-Meteo & geopy 信息 → LLM 总结 | 实时天气、新闻、事实核查、只想纯 LLM 聊天（可关搜索）。 |
 | **TI2T（Text+Image → Text）** | Prompt + ComfyUI IMAGE 张量 | `ti2t_model` | 图像编码 → VLM 生成搜索词 → 搜索 → VLM 最终回答（融合图像+搜索） | 图片反推、地标识别、截图理解、视觉 + 实时信息混合任务。 |
 
 **实现要点**
 - API Loader 提供 **独立的 `t2t_model` / `ti2t_model` 下拉菜单**，Agent 会根据 Settings.mode 自动选择。
-- TI2T 目前支持 **OpenAI GPT-5.1/4o/4-turbo** 与 **硅基流动 VLM 系列**（Qwen3-VL、Qwen3-Omni、GLM-4.5V、DeepSeek-VL2 等）。
-- TI2T 可选开启联网搜索：打开后 VLM 会执行两次调用，确保图片语境与实时数据同步。
+- Ollama 在每次调用时都会按顺序收到整批图片，包括 T2T 和关闭联网搜索时。连接图片后请确保当前模型支持视觉。其他提供商仍仅在 TI2T 中接收首张图片。
+- Ollama 的上下文由服务器设置。`max_tokens` 控制每次生成的输出上限。每次调用独立计算上下文，需为图片、提示词、网页内容、推理和回答留出空间。
 - 两种模式共用统一的 **`MODEL_CONFIG`** 输出，旧版工作流无需重建。
 
 #### OpenAI GPT-5.x 使用提示
@@ -167,6 +165,15 @@ pip install -r requirements.txt
 
 配置 LLM API 和模型参数。
 
+选择 **Ollama (Local)**，留空 `base_url` 使用本机服务。
+若工作流只填写了 `127.0.0.1:11434`，请清空该字段或填写完整的 `http://127.0.0.1:11434`。
+服务器通过 `/api/tags` 发现模型，
+通过 `/api/show` 查询能力。T2T 列出支持文本生成的模型，TI2T 还需支持视觉。
+纯嵌入模型不会出现在两个菜单中。点击刷新可重新发现模型，右键可手动输入标签。
+已保存的标签会保留。若当前模式与已知模型能力不兼容，节点会在搜索前提示错误。
+要更换发现服务，在 `.env` 中设置 `LIVE_SEARCH_OLLAMA_URL` 并重启 ComfyUI。
+工作流中的地址仅用于推理。兼容以 `/v1` 结尾的旧地址。搜索代理不用于 Ollama。
+
 | 参数 | 说明 |
 |------|------|
 | **provider** | 选择提供商：OpenAI、硅基流动、DeepSeek、Gemini、Anthropic、Qwen、Doubao、Ollama 等 |
@@ -211,27 +218,14 @@ pip install -r requirements.txt
 
 ---
 
-## 🔍 为什么只支持 DuckDuckGo？
+## 搜索结果
 
-本节点使用**真实的网页爬虫**进行搜索，而非 API 调用。在实际测试中：
+网页提取失败时会使用可用的搜索摘要。
+模型可以补充非常有把握的背景知识，并须标明未经本次搜索验证。重要信息请对照原文核实。
+请仅使用可信代理。
 
-**✅ DuckDuckGo 的优势**：
-- 对自动化访问友好，反爬虫机制相对宽松
-- 即使配置代理也能稳定工作
-- 搜索质量完全满足实时信息检索需求
-- 开源友好，社区支持良好
-
-**❌ Google 的问题**：
-- 极其严格的反爬虫机制（验证码、IP 封锁、User-Agent 检测）
-- 即使挂代理也经常返回空结果或验证码页面
-- `googlesearch-python` 库在生产环境中不稳定
-- 频繁访问会导致 IP 被暂时封禁
-
-**💡 如果需要 Google 搜索质量**：
-- 可以考虑使用官方的 **Google Custom Search API**（需付费）
-- 或者使用 **SerpAPI** 等第三方服务（需付费）
-
-我们选择 DuckDuckGo 是为了确保节点在各种环境下都能**稳定可靠**地工作。
+关闭联网搜索后仅访问模型提供方。关闭查询优化时会发送原始问题。
+若查询优化失败，节点会在文字搜索前停止。联网时坐标还可能发送至 Nominatim 和 Open-Meteo。
 
 ---
 
@@ -272,7 +266,7 @@ DEEPSEEK_OFFICIAL_API_KEY=sk-your-deepseek-key-here
 节点输入框 (最高) > .env 文件 > api_config.json (最低)
 ```
 
-> **注意**：在云端平台使用时，请务必直接在节点输入框填写 Key，以保证安全。
+> 请勿在共享工作流中保存密钥。仅使用可信的工作流和服务地址。
 
 ## 📄 许可证
 

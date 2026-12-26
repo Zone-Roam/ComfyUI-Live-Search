@@ -1,4 +1,3 @@
-import os
 from .api_loader import LiveSearch_API_Loader
 from .search_settings import LiveSearch_Settings
 from .search_agent import LiveSearch_Agent

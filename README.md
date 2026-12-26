@@ -62,50 +62,47 @@
 
 ### 🔄 Backward Compatibility
 
-- Legacy single-node `🌐 Live Search (Legacy)` still available
-- New users recommended to use the new three-node combo
+- This package registers the three nodes above. Existing three-node workflows default to direct DuckDuckGo search.
 
 ---
 
 ## ✨ Key Features
 
 - **🔍 DuckDuckGo Search Engine**  
-  Stable, proxy-friendly, no API key required. Perfect for real-time info retrieval and complements any LLM/VLM.
+  Search directly without a key.
   
 - **🧠 Multi-Provider Model Hub (Text & Vision)**  
   - **OpenAI**: GPT-5.x, GPT-4.1 family, GPT-4o (now fully TI2T-capable)  
   - **SiliconFlow**: DeepSeek, Qwen3/Qwen2.5 VL, GLM-4.5V, Qwen3-Omni, etc. (single provider covering 70+ CN models)  
   - **DeepSeek Official / Aliyun / Volcengine**, **Gemini (OpenAI-format)**, **Anthropic Claude**, **Qwen (Aliyun)**, **Grok**, **Doubao**, **Ollama (local)**  
-  > ✅ Every provider is validated end-to-end (auth, payload, response parsing).
 
 - **🖼️ Dual Mode: T2T & TI2T**  
-  - **T2T**: Traditional text-only LLM flow with web search + summarization  
-  - **TI2T**: Vision-language pipeline (prompt + IMAGE) for reverse image search, landmark recognition, document reading, etc.  
-  - TI2T supports **web search + image context fusion** (two-stage VLM call) and is available for **OpenAI GPT-5.1 / GPT-4o families** & **SiliconFlow VLMs**.
+  - **T2T**: Text search and summarization. Ollama also receives any connected images.
+  - **TI2T**: Vision-language pipeline (prompt + IMAGE) for image identification, landmark recognition, document reading, etc.
+  - TI2T can combine image context with live search using a vision-capable model, including local Ollama models.
 
 - **🌦️ Structured Tooling**  
   - **Open-Meteo** integration for precise real-time weather/time when GPS coordinates are provided  
   - **geopy + Nominatim** reverse geocoding (lat/lon → city/country)  
   - **Query Optimization** (rename: `optimize_query`) improves English search keywords while keeping answers in your selected language  
-  - **Conflict resolution** prompts ensure VLM trusts web data for up-to-date info (time, weather).
+  - The agent asks the model to distinguish image observations from web evidence and cite numbered sources.
 
 - **🈚 Multi-Language Output**  
   Explicit output control: **中文** or **English** (no more “Auto” surprises). System prompts enforce consistency for both LLM and VLM flows.
 
-- **🔐 Cloud-Friendly Security**  
-  API keys never persist to disk, `.env` + `api_config.json` supported, and per-node proxy keeps shared GPU rentals safe.
+- **🔐 API keys**
+  Keep secrets on the server. Widget values can be saved in workflows and image metadata.
 
 ## 🧠 T2T vs TI2T Modes
 
 | Mode | Inputs | Model Slot | Flow | Perfect For |
 |------|--------|------------|------|-------------|
-| **T2T (Text → Text)** | Prompt | `t2t_model` | Search (DuckDuckGo) → scrape trusted sources → inject Open-Meteo & geopy context → LLM summarization. | Weather/time, news, fact checking, research, pure LLM chat (disable web search). |
-| **TI2T (Text + IMAGE → Text)** | Prompt + ComfyUI IMAGE tensor | `ti2t_model` | Encode image → VLM query generation → DuckDuckGo search → VLM final reasoning with image + search snippets. | Landmark recognition, “reverse image” info, screenshot comprehension, visual + real-time hybrid tasks. |
+| **T2T (Text → Text)** | Prompt, optional images for Ollama | `t2t_model` | Search (DuckDuckGo) → read public pages → inject Open-Meteo & geopy context → LLM summarization. | Weather/time, news, fact checking, research, pure LLM chat (disable web search). |
+| **TI2T (Text + IMAGE → Text)** | Prompt + ComfyUI IMAGE tensor | `ti2t_model` | VLM query generation → DuckDuckGo → VLM answer with images and sources. | Landmark recognition, image identification, screenshot comprehension, visual + real-time hybrid tasks. |
 
 **Implementation Notes**
 - API Loader now provides **independent `t2t_model` / `ti2t_model` dropdowns** per provider. Agent auto-selects based on Settings `mode`.
-- TI2T currently supports **OpenAI GPT-5.1 / GPT-4o / GPT-4-turbo** and **SiliconFlow VLM lineups** (Qwen3-VL, Qwen3-Omni, GLM-4.5V, DeepSeek-VL2, etc.).
-- TI2T keeps **web search optional**: when enabled, VLM runs twice (query generation + final answer) so image context stays synced with live data.
+- Ollama receives **all attached images in order on every model call**, including T2T and web-off requests. Use a vision-capable model in the active slot when attaching images. Other providers receive only the first image in TI2T and no images in T2T.
 - Both modes reuse the unified **`MODEL_CONFIG`** output, so legacy workflows remain compatible.
 
 #### OpenAI GPT-5.x usage notes
@@ -167,10 +164,45 @@ Then restart ComfyUI.
 
 Configure LLM API and model parameters.
 
+#### Ollama setup
+
+Select **Ollama (Local)** and leave **base_url** blank for a local installation.
+If a saved workflow contains a bare address such as `127.0.0.1:11434`, clear it or enter
+`http://127.0.0.1:11434`. The server lists installed tags with `/api/tags` and checks [Ollama capabilities](https://docs.ollama.com/api-reference/show-model-details)
+with `/api/show`. **T2T** lists completion models. **TI2T** requires both completion
+and vision. A multimodal chat model appears in both lists. Embedding-only models
+appear in neither. **Refresh Ollama models** checks for new or changed tags and
+retries missing capability data. Unverified tags can be entered by right-clicking
+the loader. Saved tags are retained, and an incompatible active model produces an
+error before any search. The unused slot does not need a working model.
+
+For another Ollama server, set `LIVE_SEARCH_OLLAMA_URL` in this node's `.env` and
+restart ComfyUI. Leave the widget blank or match that URL. A workflow URL override
+only changes inference. Discovery always uses the server configuration. Ollama
+requests use native `/api/chat` and accept existing URLs ending in `/v1`.
+Stored provider keys only apply to the configured default endpoint.
+
+With web search enabled, the selected backend receives the query. Disabling
+optimization sends the original prompt as the query. If generation fails, the node stops before search.
+Coordinates can also go to Nominatim and weather queries to Open-Meteo.
+The search proxy does not apply to Ollama. With search off, only the model provider is contacted.
+For troubleshooting, try T2T with search off first, then enable search and check
+the source URLs and actual query.
+
+Ollama controls the context window. The loader's `max_tokens` sets the output
+limit per call (`num_predict`). Each call has its own context. Allow room for the
+prompt, images, excerpts, reasoning and answer in the largest call. Larger batches
+can increase token usage and latency. Debug logs report token counts for each call.
+
+Run offline tests from the repository root with ComfyUI's Python using
+`python -m unittest discover -s tests` and with Node using `node tests/dropdowns.mjs`.
+
+#### Loader inputs
+
 | Parameter | Description |
 |-----------|-------------|
 | **provider** | Choose provider: OpenAI, SiliconFlow, DeepSeek, Gemini, Anthropic, Qwen, Doubao, Ollama, etc. |
-| **t2t_model** | Text-only model for T2T mode (LLM) |
+| **t2t_model** | Text-capable model for T2T mode (LLM) |
 | **ti2t_model** | Vision-language model for TI2T mode (VLM). Shows “No VLM models available” if the provider has none. |
 | **api_key** | API key (optional, supports .env) |
 | **base_url** | API endpoint (optional, falls back to provider defaults) |
@@ -186,7 +218,7 @@ Configure search behavior.
 |-----------|-------------|
 | **mode** | `T2T` (text) or `TI2T` (text + image). TI2T expects an IMAGE input on the Agent node. |
 | **enable_web_search** | Enable/disable web search (OFF = use as pure LLM) |
-| **num_results** | Number of search results (1-10) |
+| **num_results** | Maximum sources per search (1–10). |
 | **output_language** | Output language: `中文` or `English` |
 | **optimize_query** | LLM-powered search keyword optimization (English-focused for better search recall) |
 | **proxy** | Proxy address (optional) |
@@ -211,27 +243,14 @@ Main search node, connects to the above two nodes.
 
 ---
 
-## 🔍 Why Only DuckDuckGo?
+## Search results
 
-This node uses **real web scraping** for search, not API calls. In our testing:
-
-**✅ DuckDuckGo Advantages**:
-- Automation-friendly with lenient anti-bot measures
-- Works reliably even with proxy configuration
-- Search quality fully meets real-time information retrieval needs
-- Open-source friendly with strong community support
-
-**❌ Google Issues**:
-- Extremely strict anti-scraping mechanisms (CAPTCHAs, IP blocks, User-Agent detection)
-- Often returns empty results or CAPTCHA pages even with proxies
-- `googlesearch-python` library is unstable in production
-- Frequent access leads to temporary IP bans
-
-**💡 If You Need Google Search Quality**:
-- Consider using official **Google Custom Search API** (paid)
-- Or use third-party services like **SerpAPI** (paid)
-
-We chose DuckDuckGo to ensure the node works **reliably** across all environments.
+DuckDuckGo may sometimes return a verification page. If page extraction fails,
+the node uses the search snippet when available. The order of `source_urls` matches
+the numbers supplied to the model. The model can add background knowledge only
+when very confident and is asked to label it as unverified by the search.
+Confidence and citations are model judgments. Verify important claims against the original pages.
+Only use a trusted proxy, since it controls the final connection to each page.
 
 ---
 
@@ -272,7 +291,7 @@ DEEPSEEK_OFFICIAL_API_KEY=sk-your-deepseek-key-here
 Node Input (Highest) > .env File > api_config.json (Lowest)
 ```
 
-> **Note**: On cloud platforms, always use the `api_key` widget in the node for security.
+> Keep keys out of shared workflows. Only use trusted workflows and endpoints.
 
 ## 📄 License
 
